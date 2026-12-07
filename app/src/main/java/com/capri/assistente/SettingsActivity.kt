@@ -227,7 +227,7 @@ class SettingsActivity : NeonActivity() {
         root.addView(mono(11f, Neon.MUTED).apply {
             text = "Cadastre contatos com uma mensagem pronta e os dias da semana. Depois diga \"envie mensagem para as " +
                 "pessoas de hoje\" e a Capri manda sozinha, sem você tocar em Enviar. Precisa do envio automático " +
-                "ligado, em Permissões, mais abaixo."
+                "(acessibilidade), em Permissões, mais abaixo."
             setPadding(0, dp(4), 0, 0)
         })
         msgBox = panel(Neon.GREEN)
@@ -448,11 +448,15 @@ class SettingsActivity : NeonActivity() {
         add(Perm("Aparecer sobre outros apps", "Abrir o WhatsApp ou o relógio quando o app não está aberto.",
             check = { Settings.canDrawOverlays(this@SettingsActivity) },
             screen = { Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")) }))
-        // toca em Enviar no WhatsApp; no Android 13+ o botão pode vir bloqueado: Informações do app > ⋮ > Permitir configurações restritas
+        // Toca em Enviar no WhatsApp. Apps de banco marcam a Capri como suspeita com a acessibilidade ligada, então o
+        // ideal é ela ficar desligada e a Capri ligar só durante o envio: isso exige a permissão especial (por adb).
+        // Sem ela, vale o serviço ligado à mão (no Android 13+: Informações do app > ⋮ > Permitir configurações restritas).
         add(Perm("Envio automático (acessibilidade)",
-            "Tocar em Enviar no WhatsApp para mandar as mensagens. Só age no WhatsApp, durante um envio, e não lê conversas. " +
-                "Se o botão vier bloqueado: Informações do app > ⋮ > Permitir configurações restritas.",
-            check = { WhatsAppSendService.isEnabled(this@SettingsActivity) },
+            "Tocar em Enviar no WhatsApp. Só age no WhatsApp, durante um envio, e não lê conversas. Apps de banco estranham " +
+                "a acessibilidade ligada: para a Capri ligá-la só ao enviar, rode uma vez no PC:\n" +
+                "adb shell pm grant $packageName android.permission.WRITE_SECURE_SETTINGS\n" +
+                "Sem isso, ligue-a à mão antes de cada envio (ela se desliga sozinha ao terminar).",
+            check = { WhatsAppSendService.canToggle(this@SettingsActivity) || WhatsAppSendService.isEnabled(this@SettingsActivity) },
             screen = { Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS) }))
     }
 

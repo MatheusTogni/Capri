@@ -536,24 +536,51 @@ class CapriService : Service() {
         speak(if (jobs.size == 1) "Mandando." else "Mandando as ${jobs.size} mensagens.")
     }
 
-    /** Depois do "Mandando.": entrega a fila ao serviço de envio, que segue sozinho enquanto a conversa fecha. */
+    /**
+     * Depois do "Mandando.": entrega a fila ao serviço de envio, que segue sozinho enquanto a conversa fecha.
+     * A acessibilidade fica desligada o resto do tempo (apps de banco reclamam dela ligada): com a permissão
+     * especial a Capri a liga só agora e espera o Android conectar o serviço; o próprio serviço se desliga ao terminar.
+     */
     private fun dispatchSend(jobs: List<SendJob>) {
         hideBar()
+        mode = Mode.THINKING // enquanto o serviço liga, nada mais é ouvido
+        if (WhatsAppSendService.instance == null && WhatsAppSendService.canToggle(this)) {
+            CapriBus.debug("♿ Ligando o envio automático só para este envio")
+            if (!WhatsAppSendService.setEnabled(this, true)) { sendFailed(); return }
+        }
+        handOver(jobs, 0)
+    }
+
+    /** Tenta entregar a fila; o serviço pode levar um instante para conectar depois de ligado. */
+    private fun handOver(jobs: List<SendJob>, waitedMs: Int) {
+        if (destroyed) return
         if (WhatsAppSendService.enqueue(jobs)) {
             CapriBus.log("✉️ Enviando ${jobs.size} mensagem(ns) pelo WhatsApp")
             endConversation()
-        } else {
-            CapriBus.log("❌ Não consegui começar o envio das mensagens")
-            pendingShutdown = true
-            speak("Não consegui começar o envio. Confere o envio automático nas configurações.")
+            return
         }
+        if (waitedMs < SENDER_WAIT_MS) {
+            main.postDelayed({ handOver(jobs, waitedMs + 200) }, 200)
+            return
+        }
+        // não conectou: desfaz o que ligou (sem derrubar um envio que já esteja rodando)
+        if (!WhatsAppSendService.isBusy) WhatsAppSendService.setEnabled(this, false)
+        sendFailed()
+    }
+
+    private fun sendFailed() {
+        CapriBus.log("❌ Não consegui começar o envio das mensagens")
+        pendingShutdown = true
+        speak("Não consegui começar o envio. Confere o envio automático nas configurações.")
     }
 
     /** Por que não dá para mandar agora (já como frase falada); null se dá. */
     private fun sendBlocker(): String? = when {
-        !WhatsAppSendService.isEnabled(this) ->
-            "Para mandar mensagens sozinha, preciso do envio automático ligado. Liga nas permissões, nas configurações da Capri."
-        WhatsAppSendService.instance == null -> "O envio automático ainda está iniciando. Tenta de novo em instantes."
+        // com a permissão especial a Capri liga o serviço sozinha na hora de enviar; sem ela, ele precisa estar ligado
+        !WhatsAppSendService.canToggle(this) && !WhatsAppSendService.isEnabled(this) ->
+            "Para mandar mensagens, preciso do envio automático ligado. Liga na tela de acessibilidade, nas permissões da Capri, e pede de novo."
+        !WhatsAppSendService.canToggle(this) && WhatsAppSendService.instance == null ->
+            "O envio automático ainda está iniciando. Tenta de novo em instantes."
         WhatsAppSendService.isBusy -> "Ainda estou mandando as mensagens anteriores. Espera terminar."
         WhatsApp.installedPackage(this) == null -> "Não encontrei o WhatsApp neste celular."
         !Settings.canDrawOverlays(this) ->
@@ -737,5 +764,6 @@ class CapriService : Service() {
         private const val CHANNEL = "capri_min"
         private const val NOTIF_ID = 1
         private const val WAKE_LOCK_MS = 15 * 60 * 1000L // segurança: uma conversa não passa disso
+        private const val SENDER_WAIT_MS = 6_000 // quanto esperar o serviço de envio conectar depois de ligado
     }
 }

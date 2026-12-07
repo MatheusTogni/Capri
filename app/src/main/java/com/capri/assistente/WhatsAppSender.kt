@@ -1,5 +1,6 @@
 package com.capri.assistente
 
+import android.Manifest
 import android.accessibilityservice.AccessibilityService
 import android.app.Notification
 import android.app.NotificationChannel
@@ -8,6 +9,7 @@ import android.app.PendingIntent
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
@@ -20,8 +22,12 @@ data class SendJob(val id: Long, val name: String, val phone: String, val text: 
 
 /**
  * Manda mensagens pelo WhatsApp sem ninguém tocar em Enviar. O WhatsApp só deixa abrir a conversa com o texto
- * pronto (`wa.me/<número>?text=...`); o toque no botão Enviar é feito por este serviço de acessibilidade,
- * que o usuário liga à mão nas configurações do Android.
+ * pronto (`wa.me/<número>?text=...`); o toque no botão Enviar é feito por este serviço de acessibilidade.
+ *
+ * Ele só fica ligado enquanto envia: apps de banco marcam como suspeito quem tem um serviço de acessibilidade
+ * ligado. Com a permissão WRITE_SECURE_SETTINGS (concedida uma vez por adb) a Capri o liga quando o usuário
+ * confirma o envio ([setEnabled]); sem ela, o usuário liga à mão. Nos dois casos ele se desliga ao terminar
+ * e, se ninguém o usar logo depois de ligado, desliga sozinho.
  *
  * Limites de segurança: pela configuração (res/xml/whatsapp_sender.xml) o Android só entrega a ele a tela do
  * WhatsApp, e ele ignora tudo enquanto não há uma fila de envio pedida pelo usuário. Ele procura só o botão
@@ -50,6 +56,9 @@ class WhatsAppSendService : AccessibilityService() {
         super.onServiceConnected()
         instance = this
         CapriBus.init(this)
+        // ligado e sem fila: não deixa a acessibilidade ligada à toa (a Capri liga e enfileira em poucos segundos;
+        // quem ligou à mão tem mais tempo para voltar e pedir o envio)
+        main.postDelayed({ if (!busy) turnOff() }, if (canToggle(this)) IDLE_AUTO_MS else IDLE_MANUAL_MS)
     }
 
     override fun onInterrupt() {}
@@ -210,6 +219,13 @@ class WhatsAppSendService : AccessibilityService() {
             .setAutoCancel(true)
             .setContentIntent(open)
             .build())
+        turnOff() // acabou: a acessibilidade não fica ligada até o próximo envio
+    }
+
+    /** Desliga este serviço nas configurações de acessibilidade (o Android o desconecta em seguida). */
+    private fun turnOff() {
+        if (instance === this) instance = null // quem pedir um envio agora liga um serviço novo, não este
+        try { disableSelf() } catch (_: Exception) {}
     }
 
     companion object {
@@ -228,6 +244,32 @@ class WhatsAppSendService : AccessibilityService() {
             return enabled.split(':').any { ComponentName.unflattenFromString(it) == me }
         }
 
+        /** A Capri pode ligar e desligar o serviço sozinha? Só com WRITE_SECURE_SETTINGS (adb shell pm grant). */
+        fun canToggle(ctx: Context): Boolean =
+            ctx.checkSelfPermission(Manifest.permission.WRITE_SECURE_SETTINGS) == PackageManager.PERMISSION_GRANTED
+
+        /**
+         * Liga ou desliga o serviço nas configurações de acessibilidade, mexendo só nele (os outros serviços
+         * que o usuário usa continuam como estão). False se não pode ou se falhou.
+         */
+        fun setEnabled(ctx: Context, on: Boolean): Boolean {
+            if (!canToggle(ctx)) return false
+            return try {
+                val me = ComponentName(ctx, WhatsAppSendService::class.java)
+                val others = (Settings.Secure.getString(ctx.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: "")
+                    .split(':').filter { it.isNotBlank() && ComponentName.unflattenFromString(it) != me }
+                val next = if (on) others + me.flattenToString() else others
+                Settings.Secure.putString(ctx.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, next.joinToString(":"))
+                // ligando, o Android só olha a lista com isto em 1; desligando o último serviço, volta a 0
+                if (on) Settings.Secure.putInt(ctx.contentResolver, Settings.Secure.ACCESSIBILITY_ENABLED, 1)
+                else if (next.isEmpty()) Settings.Secure.putInt(ctx.contentResolver, Settings.Secure.ACCESSIBILITY_ENABLED, 0)
+                true
+            } catch (e: Exception) {
+                CapriBus.log("❌ Não consegui ${if (on) "ligar" else "desligar"} o envio automático: ${e.message}")
+                false
+            }
+        }
+
         /** Começa a enviar. False se o serviço não está conectado ou já está enviando. */
         fun enqueue(jobs: List<SendJob>): Boolean {
             val s = instance ?: return false
@@ -244,5 +286,7 @@ class WhatsAppSendService : AccessibilityService() {
         private const val VERIFY_MS = 1_500L
         private const val BETWEEN_MS = 1_200L
         private const val MAX_CLICKS = 2
+        private const val IDLE_AUTO_MS = 20_000L // ligado pela Capri: o envio é pedido logo em seguida
+        private const val IDLE_MANUAL_MS = 180_000L // ligado à mão: dá tempo de voltar e pedir
     }
 }

@@ -55,10 +55,17 @@ E também:
 Cadastre quem recebe o quê e em que dia da semana, e peça tudo de uma vez por voz.
 
 1. Em **Configurações → Mensagens do dia**, toque em **+ Adicionar contato**, escolha a pessoa na agenda, marque os **dias da semana** e escreva a **mensagem pronta**.
-2. Em **Permissões**, ligue o **Envio automático (acessibilidade)**.
+2. Configure o **Envio automático (acessibilidade)**, em **Permissões**. O jeito recomendado é rodar **uma vez**, no PC e com o celular em depuração USB:
+   ```bash
+   adb shell pm grant com.capri.assistente android.permission.WRITE_SECURE_SETTINGS
+   ```
+   Assim a Capri liga a acessibilidade sozinha só durante o envio e a desliga ao terminar. Sem o `adb`, ligue o serviço à mão, na tela de Acessibilidade do Android, antes de cada envio (ele também se desliga sozinho ao terminar).
 3. Segure o botão de ligar e diga **"envie mensagem para as pessoas de hoje"**. A Capri diz quem vai receber ("Vou mandar mensagem para Ana e João. Pode?"), espera o seu "pode" e envia uma mensagem por vez.
 
 Quem já recebeu hoje é pulado se você repetir o pedido, e o resultado ("Enviei 3 de 3") chega numa notificação. Se um contato falhar (por exemplo, número sem WhatsApp), os outros seguem normalmente.
+
+> [!NOTE]
+> **Apps de banco costumam marcar como suspeito um app com acessibilidade ligada.** Por isso a Capri mantém o serviço desligado e o liga só enquanto envia; se ninguém o usar logo depois de ligado, ele se desliga sozinho. Enquanto ele estiver ligado, o app do banco pode reclamar.
 
 > [!IMPORTANT]
 > Para enviar, o celular precisa estar **desbloqueado e com a tela acesa**. No Android 13+, o Android pode bloquear o botão do serviço de acessibilidade: abra *Informações do app → ⋮ → Permitir configurações restritas* e tente de novo.
@@ -119,7 +126,8 @@ Fundo `#0B0710` e painéis `#160C16`, com os cantos superior esquerdo e inferior
 | ✅ | Assistente digital padrão | ser chamada pelo botão de ligar (é a única forma de ativá-la) |
 | ✅ | Aparecer sobre outros apps | abrir o WhatsApp ou o relógio quando o app não está aberto |
 | ➕ | Contatos e telefone | encontrar o contato e iniciar a chamada no WhatsApp |
-| ➕ | Acessibilidade | tocar em Enviar no WhatsApp para mandar as mensagens (só vê o WhatsApp) |
+| ➕ | Acessibilidade | tocar em Enviar no WhatsApp para mandar as mensagens (só vê o WhatsApp e fica ligada só durante o envio) |
+| ➕ | Alterar configurações seguras *(só por `adb`)* | a Capri ligar e desligar sozinha o serviço de acessibilidade, só ao enviar; sem ela, você liga o serviço à mão |
 | ➕ | Alarmes | criar timers e alarmes no app de relógio |
 | ➕ | Instalar apps desconhecidos | instalar as versões novas pelo card de atualização (sempre com a sua confirmação) |
 
@@ -132,7 +140,7 @@ Fundo `#0B0710` e painéis `#160C16`, com os cantos superior esquerdo e inferior
 - A chave de API fica salva apenas no aparelho, e o backup automático do Android está desativado.
 - O histórico do que ela ouviu e respondeu fica num arquivo local e pode ser apagado pelo app.
 - Os contatos e as mensagens de *Mensagens do dia* ficam só no aparelho (`mensagens.json`).
-- O serviço de acessibilidade é opcional e fica desligado até você ligar. Ele só recebe a tela do WhatsApp, só age durante um envio que você pediu e confirmou, e nunca lê nem guarda conversas.
+- O serviço de acessibilidade é opcional e fica **desligado**: ele liga durante um envio que você pediu e confirmou e se desliga ao terminar. Enquanto ligado, só recebe a tela do WhatsApp e nunca lê nem guarda conversas.
 
 <details>
 <summary><b>🧩 Destaques técnicos</b></summary>
@@ -141,7 +149,7 @@ Fundo `#0B0710` e painéis `#160C16`, com os cantos superior esquerdo e inferior
 
 - **Assistente do sistema, sem escuta contínua** — um `VoiceInteractionService` (com sessão e reconhecedor, que o Android exige) coloca a Capri na lista de assistentes digitais. A sessão mostra a barrinha "ouvindo", o que mantém o app em primeiro plano e libera o microfone, e acorda o serviço principal em modo "uma conversa só": ele responde e se desliga. O reconhecedor de voz que acompanha o assistente apenas repassa os pedidos para o do Google, para não deixar outros apps sem reconhecimento de voz.
 - **Serviço em primeiro plano do tipo microfone, só durante a conversa** — sobe quando o botão é apertado e cai quando a conversa termina, então não há o que o Android silenciar ou rebaixar em segundo plano.
-- **Mensagens no WhatsApp sem tocar em Enviar** — o WhatsApp só deixa abrir a conversa com o texto pronto (`wa.me/<número>?text=...`); o toque em Enviar é feito por um **serviço de acessibilidade** ([`WhatsAppSender.kt`](app/src/main/java/com/capri/assistente/WhatsAppSender.kt)). Pela configuração, o Android só entrega a ele a tela do WhatsApp (`packageNames`); ele ignora tudo enquanto não há uma fila de envio pedida por voz e só procura o botão Enviar. Manda um contato por vez, confere que o botão sumiu e segue; quem falhar não trava os outros.
+- **Mensagens no WhatsApp sem tocar em Enviar** — o WhatsApp só deixa abrir a conversa com o texto pronto (`wa.me/<número>?text=...`); o toque em Enviar é feito por um **serviço de acessibilidade** ([`WhatsAppSender.kt`](app/src/main/java/com/capri/assistente/WhatsAppSender.kt)). Pela configuração, o Android só entrega a ele a tela do WhatsApp (`packageNames`); ele ignora tudo enquanto não há uma fila de envio pedida por voz e só procura o botão Enviar. Manda um contato por vez, confere que o botão sumiu e segue; quem falhar não trava os outros. Como apps de banco marcam como suspeito um app com acessibilidade ligada, o serviço só fica ligado durante o envio: com a permissão `WRITE_SECURE_SETTINGS` (concedida uma vez por `adb`) a Capri o liga e desliga sozinha, mexendo só na entrada dela na lista de serviços do Android; ele se desliga ao terminar e, se ninguém o usar, alguns segundos depois de ligado.
 - **Function calling** com 9 ferramentas (ligação e mensagem no WhatsApp, mensagens do dia, pesquisa na web, lanterna, volume, timer, alarme, lista de tarefas) atrás de uma interface `AiProvider`. A busca na web do Groq (`browser_search`) vai na mesma chamada das funções, então uma pergunta que precisa de pesquisa custa uma chamada só; se o Groq recusar a mistura, ela cai sozinha para o modo de duas chamadas.
 - **Feita para o plano gratuito** — distingue cota esgotada, servidor sobrecarregado, timeout e chave inválida; só troca para o modelo reserva em recusas rápidas (sem somar esperas), lê o `retry-after` do 429 para não fazer pedido nenhum enquanto a cota não volta e avisa em voz alta em quanto tempo ela volta. Modelo principal e reserva se escolhem numa lista nas configurações.
 - **Comandos locais sem IA** (regex sobre o texto normalizado) para os pedidos mais comuns, entre eles "envie mensagem para as pessoas de hoje": resposta instantânea e sem gastar cota.

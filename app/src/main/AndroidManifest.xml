@@ -14,6 +14,12 @@
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <!-- Timer e alarme no app de relógio (o Android concede sem perguntar) -->
     <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
+    <!--
+        Só o usuário concede, uma vez, por adb (pm grant com.capri.assistente android.permission.WRITE_SECURE_SETTINGS).
+        Com ela a Capri liga o serviço de envio no WhatsApp só durante o envio e o desliga ao terminar; sem ela, tudo
+        funciona, mas o usuário liga o serviço à mão antes de cada envio.
+    -->
+    <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" />
     <!-- Instalar as versões novas publicadas no GitHub (sempre com confirmação do usuário) -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
