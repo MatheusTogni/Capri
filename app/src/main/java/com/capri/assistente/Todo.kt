@@ -91,8 +91,7 @@ class TodoStore(ctx: Context) {
     }
 
     fun confirmClear(answer: String): TodoReply {
-        val w = normalize(answer).split(" ")
-        if ("nao" in w || w.none { it in YES }) return TodoReply("Tá bom, não apaguei nada.")
+        if (!Yes.matches(answer)) return TodoReply("Tá bom, não apaguei nada.")
         save(emptyList())
         return TodoReply("Pronto, apaguei tudo. Sua lista está vazia.")
     }
@@ -115,7 +114,6 @@ class TodoStore(ctx: Context) {
 
     companion object {
         private val STOP = setOf("a", "o", "as", "os", "de", "da", "do", "das", "dos", "e", "pra", "para", "com", "na", "no", "um", "uma")
-        private val YES = setOf("sim", "pode", "confirmo", "confirma", "isso", "claro", "apaga", "apague", "quero", "certeza", "manda", "bora", "tenho")
     }
 }
 

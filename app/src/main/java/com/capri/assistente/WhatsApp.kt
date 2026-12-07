@@ -77,6 +77,33 @@ object WhatsApp {
         return hits.filter { it.second == top }.singleOrNull()?.first
     }
 
+    /** Pacote do WhatsApp instalado (o comum antes do Business); null se não houver nenhum. */
+    fun installedPackage(ctx: Context): String? = MIMES.keys.firstOrNull {
+        try { ctx.packageManager.getPackageInfo(it, 0); true } catch (_: Exception) { false }
+    }
+
+    /**
+     * Número do contato, pronto para o WhatsApp (só dígitos, com DDI). Prefere o celular; null se não houver número.
+     * Lança SecurityException se não houver permissão de contatos.
+     */
+    fun phoneOf(ctx: Context, contactId: Long): String? {
+        val phones = mutableListOf<Pair<Int, String>>() // (tipo, número)
+        ctx.contentResolver.query(
+            ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+            arrayOf(ContactsContract.CommonDataKinds.Phone.NUMBER, ContactsContract.CommonDataKinds.Phone.TYPE),
+            "${ContactsContract.CommonDataKinds.Phone.CONTACT_ID} = ?",
+            arrayOf(contactId.toString()),
+            null
+        )?.use { c ->
+            while (c.moveToNext()) {
+                val n = toWaNumber(c.getString(0) ?: continue)
+                if (n.length >= 10) phones += c.getInt(1) to n
+            }
+        }
+        val mobile = phones.firstOrNull { it.first == ContactsContract.CommonDataKinds.Phone.TYPE_MOBILE }
+        return (mobile ?: phones.firstOrNull())?.second
+    }
+
     fun call(ctx: Context, c: Contact) {
         val intent = Intent(Intent.ACTION_VIEW)
             .setDataAndType(Uri.withAppendedPath(ContactsContract.Data.CONTENT_URI, c.dataId.toString()), c.mime)

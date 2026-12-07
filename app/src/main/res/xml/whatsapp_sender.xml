@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Envio automático de mensagens no WhatsApp. O Android só entrega a este serviço a tela do WhatsApp
+    (packageNames) e ele só age quando há uma fila de envio pedida pelo usuário (WhatsAppSender.kt).
+-->
+<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:description="@string/whatsapp_sender_description"
+    android:accessibilityEventTypes="typeWindowStateChanged|typeWindowContentChanged"
+    android:accessibilityFeedbackType="feedbackGeneric"
+    android:accessibilityFlags="flagReportViewIds"
+    android:canRetrieveWindowContent="true"
+    android:notificationTimeout="200"
+    android:packageNames="com.whatsapp,com.whatsapp.w4b" />

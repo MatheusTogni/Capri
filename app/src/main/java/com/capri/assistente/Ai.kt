@@ -128,6 +128,8 @@ class ToolDef(val name: String, val description: String, val required: List<Stri
 object AiPrompts {
     const val CALL_TOOL = "ligar_whatsapp"
     const val SEARCH_TOOL = "pesquisar_na_web"
+    const val SEND_TOOL = "enviar_mensagem_whatsapp"
+    const val SEND_TODAY_TOOL = "enviar_mensagens_do_dia"
 
     /** Jeito de falar (vale também para a pesquisa). */
     const val STYLE = """Você é a Capri, uma assistente de voz que fala português do Brasil.
@@ -141,6 +143,7 @@ Seja simpática e direta."""
     /** O que cada função faz já está na descrição dela; aqui só o que ajuda a escolher entre elas. */
     const val ACTIONS = """Você age no celular usando as funções disponíveis; se nenhuma servir, só responda.
 - você só liga pelo WhatsApp (não existe ligação telefônica comum);
+- mensagens de texto também só pelo WhatsApp: você as envia sozinha, sem o usuário tocar em nada;
 - para clima, notícias, resultados de jogos ou qualquer coisa atual, pesquise na web;
 - lembretes ("me lembra de X às 20h") são alarmes; coisas para não esquecer vão na lista de tarefas."""
 
@@ -158,6 +161,12 @@ Seja simpática e direta."""
             listOf("contato"), listOf(
                 p("contato", "string", "Nome do contato do jeito que o usuário falou, ex.: \"João\", \"mãe\", \"Ana da academia\"."),
                 p("video", "boolean", "true se o usuário pediu chamada de vídeo; false para ligação de voz."))),
+        ToolDef(SEND_TOOL, "Envia uma mensagem de texto pelo WhatsApp para um contato da agenda do celular. Use quando o usuário pedir para mandar ou enviar uma mensagem para alguém dizendo algum texto.",
+            listOf("contato", "texto"), listOf(
+                p("contato", "string", "Nome do contato do jeito que o usuário falou, ex.: \"Ana\", \"mãe\", \"João da academia\"."),
+                p("texto", "string", "O texto da mensagem, como o usuário quer que chegue (sem \"diz que\" ou \"fala que\"), com a pontuação certa."))),
+        ToolDef(SEND_TODAY_TOOL, "Envia pelo WhatsApp as mensagens prontas que o usuário cadastrou nas configurações para as pessoas de hoje. Use só quando o usuário pedir para enviar as mensagens de hoje ou do dia.",
+            emptyList(), emptyList()),
         ToolDef(SEARCH_TOOL, "Pesquisa na web informação atual: clima, notícias, resultados de jogos, preços, eventos recentes.",
             listOf("consulta"), listOf(
                 p("consulta", "string", "O que pesquisar, em poucas palavras."))),

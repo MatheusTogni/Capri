@@ -10,6 +10,7 @@ class Brain(private val providers: List<AiProvider>) {
     sealed class Reply {
         data class Text(val text: String) : Reply()
         data class WhatsAppCall(val contact: String, val video: Boolean) : Reply()
+        data class WhatsAppMessage(val contact: String, val text: String) : Reply()
         data class Action(val command: Command) : Reply()
     }
 
@@ -28,6 +29,7 @@ class Brain(private val providers: List<AiProvider>) {
             remember(when (reply) {
                 is Reply.Text -> reply.text
                 is Reply.WhatsAppCall -> "Ok, vou ligar para ${reply.contact} pelo WhatsApp."
+                is Reply.WhatsAppMessage -> "Ok, vou mandar uma mensagem para ${reply.contact} pelo WhatsApp."
                 is Reply.Action -> "Ok, feito."
             })
             return reply
@@ -45,6 +47,16 @@ class Brain(private val providers: List<AiProvider>) {
                 if (contact.isBlank()) Reply.Text("Não entendi para quem ligar.")
                 else Reply.WhatsAppCall(contact, a.optBoolean("video", false))
             }
+            AiPrompts.SEND_TOOL -> {
+                val contact = a.optString("contato").trim()
+                val text = a.optString("texto").trim()
+                when {
+                    contact.isBlank() -> Reply.Text("Não entendi para quem mandar a mensagem.")
+                    text.isBlank() -> Reply.Text("Não entendi o que dizer na mensagem.")
+                    else -> Reply.WhatsAppMessage(contact, text)
+                }
+            }
+            AiPrompts.SEND_TODAY_TOOL -> Reply.Action(Command.SendToday)
             AiPrompts.SEARCH_TOOL -> Reply.Text(search(provider, question, a.optString("consulta").ifBlank { question }))
             else -> toCommand(call.name, a)?.let { Reply.Action(it) } ?: Reply.Text("Não entendi o que fazer.")
         }

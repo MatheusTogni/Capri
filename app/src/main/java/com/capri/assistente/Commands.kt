@@ -21,6 +21,9 @@ sealed class Command {
     /** Para de ouvir até ligar de novo pelo app; quem executa é o serviço. */
     object Shutdown : Command()
 
+    /** "Envie mensagem para as pessoas de hoje": manda as mensagens prontas das configurações; quem executa é o serviço. */
+    object SendToday : Command()
+
     /** Lista de tarefas ([TodoStore]); quem executa é o serviço, que pode perguntar "qual delas?". */
     sealed class Todo : Command() {
         data class Add(val text: String) : Todo()
@@ -127,6 +130,41 @@ object Goodbye {
     }
 }
 
+/** O usuário respondeu "sim" a uma pergunta de confirmação ("pode", "manda", "tenho certeza")? "Não pode" é não. */
+object Yes {
+    private val WORDS = setOf("sim", "pode", "confirmo", "confirma", "isso", "claro", "apaga", "apague", "quero", "certeza", "manda", "bora", "tenho")
+
+    fun matches(answer: String): Boolean {
+        val w = normalize(answer).split(" ")
+        return "nao" !in w && w.any { it in WORDS }
+    }
+}
+
+/**
+ * Reconhece "envie mensagem para as pessoas de hoje" sem passar pela IA. A frase inteira tem que ser só esse pedido:
+ * "manda mensagem de bom dia pra Ana hoje" é outra coisa e vai para a IA.
+ */
+object MessageParser {
+    private val SEND = setOf("envia", "envie", "enviar", "manda", "mande", "mandar", "dispara", "dispare", "disparar")
+    private val MESSAGE = setOf("mensagem", "mensagens", "msg", "msgs", "recado", "recados")
+    private val TODAY = setOf("hoje", "dia")
+    private val FILLER = setOf(
+        "capri", "pode", "por", "favor", "agora", "ai", "e", "as", "os", "a", "o", "minhas", "meus", "todas", "todos",
+        "para", "pra", "de", "do", "da", "dos", "das", "pessoas", "pessoal", "contatos", "galera", "programadas",
+        "prontas", "cadastradas", "tem", "que",
+    )
+
+    fun parse(spoken: String): Command? {
+        val words = normalize(spoken).split(" ").filter { it.isNotEmpty() }
+        if (words.isEmpty() || words.size > MAX_WORDS) return null
+        val ok = words.any { it in SEND } && words.any { it in MESSAGE } && words.any { it in TODAY } &&
+            words.all { it in SEND || it in MESSAGE || it in TODAY || it in FILLER }
+        return if (ok) Command.SendToday else null
+    }
+
+    private const val MAX_WORDS = 12
+}
+
 /** Executa um [Command] e devolve a frase que a Capri fala. */
 class CommandRunner(private val ctx: Context) {
 
@@ -140,7 +178,7 @@ class CommandRunner(private val ctx: Context) {
             Command.Today -> "Hoje é " + SimpleDateFormat("EEEE, d 'de' MMMM", ptBR).format(Date()) + "."
             is Command.Timer -> timer(c.seconds)
             is Command.Alarm -> alarm(c)
-            is Command.Todo, Command.Shutdown -> "" // o serviço trata antes de chegar aqui (a despedida nem é um Command)
+            is Command.Todo, Command.Shutdown, Command.SendToday -> "" // o serviço trata antes de chegar aqui (a despedida nem é um Command)
         }
     } catch (e: Exception) {
         CapriBus.log("❌ Comando falhou: ${e.message}")
