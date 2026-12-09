@@ -8,9 +8,9 @@ class Brain(private val providers: List<AiProvider>) {
 
     /** O que a IA decidiu: responder em texto ou pedir uma ação no celular. */
     sealed class Reply {
-        data class Text(val text: String) : Reply()
+        /** [pose]: a do humor que a IA marcou na resposta (null = a pose normal de quem fala). */
+        data class Text(val text: String, val pose: Pose? = null) : Reply()
         data class WhatsAppCall(val contact: String, val video: Boolean) : Reply()
-        data class WhatsAppMessage(val contact: String, val text: String) : Reply()
         data class Action(val command: Command) : Reply()
     }
 
@@ -23,13 +23,14 @@ class Brain(private val providers: List<AiProvider>) {
             val (provider, turn) = firstOk(providers) { it.chat(system, history) }
             // no histórico fica só um texto, para a conversa continuar fazendo sentido
             val reply = when (turn) {
-                is AiTurn.Text -> Reply.Text(turn.text.ifBlank { "Não tenho uma resposta para isso." })
+                is AiTurn.Text -> Mood.split(turn.text).let { (pose, text) ->
+                    Reply.Text(text.ifBlank { "Não tenho uma resposta para isso." }, pose)
+                }
                 is AiTurn.Call -> fromCall(provider, question, turn)
             }
             remember(when (reply) {
                 is Reply.Text -> reply.text
                 is Reply.WhatsAppCall -> "Ok, vou ligar para ${reply.contact} pelo WhatsApp."
-                is Reply.WhatsAppMessage -> "Ok, vou mandar uma mensagem para ${reply.contact} pelo WhatsApp."
                 is Reply.Action -> "Ok, feito."
             })
             return reply
@@ -47,24 +48,16 @@ class Brain(private val providers: List<AiProvider>) {
                 if (contact.isBlank()) Reply.Text("Não entendi para quem ligar.")
                 else Reply.WhatsAppCall(contact, a.optBoolean("video", false))
             }
-            AiPrompts.SEND_TOOL -> {
-                val contact = a.optString("contato").trim()
-                val text = a.optString("texto").trim()
-                when {
-                    contact.isBlank() -> Reply.Text("Não entendi para quem mandar a mensagem.")
-                    text.isBlank() -> Reply.Text("Não entendi o que dizer na mensagem.")
-                    else -> Reply.WhatsAppMessage(contact, text)
-                }
-            }
-            AiPrompts.SEND_TODAY_TOOL -> Reply.Action(Command.SendToday)
-            AiPrompts.SEARCH_TOOL -> Reply.Text(search(provider, question, a.optString("consulta").ifBlank { question }))
-            else -> toCommand(call.name, a)?.let { Reply.Action(it) } ?: Reply.Text("Não entendi o que fazer.")
+            AiPrompts.SEARCH_TOOL -> Mood.split(search(provider, question, a.optString("consulta").ifBlank { question }))
+                .let { (pose, text) -> Reply.Text(text, pose) }
+            else -> toCommand(call.name, a)?.let { Reply.Action(it) } ?: Reply.Text("Não entendi o que fazer.", Pose.CONFUSA)
         }
     }
 
     /** Pesquisa primeiro no provedor que pediu; se falhar, nos outros. */
     private fun search(asker: AiProvider, question: String, query: String): String {
         CapriBus.log("🔎 Pesquisando: $query")
+        CapriBus.pose(Pose.PESQUISANDO)
         val system = "${AiPrompts.STYLE}\n${AiPrompts.SEARCH}\n${AiPrompts.clock()}"
         val order = listOf(asker) + providers.filter { it !== asker }
         return try {
@@ -114,18 +107,11 @@ class Brain(private val providers: List<AiProvider>) {
             val h = a.optInt("hora", -1); val m = a.optInt("minuto", 0)
             if (h in 0..23 && m in 0..59) Command.Alarm(h, m, a.optString("descricao").trim()) else null
         }
-        "lista_tarefas" -> {
-            val text = a.optString("texto").trim()
-            val number = a.optInt("numero", 0)
-            when (a.optString("acao")) {
-                "adicionar" -> text.takeIf { it.isNotBlank() }?.let { Command.Todo.Add(it) }
-                "ler" -> Command.Todo.Read
-                "contar" -> Command.Todo.Count
-                "remover" -> if (text.isNotBlank() || number > 0) Command.Todo.Remove(text, number) else null
-                "limpar" -> Command.Todo.Clear
-                else -> null
-            }
-        }
+        AiPrompts.AGENDA_TOOL -> AgendaParser.fromTool(
+            acao = a.optString("acao"), texto = a.optString("texto"), data = a.optString("data"),
+            dias = a.optString("dias_semana"), inicio = a.optString("inicio"), fim = a.optString("fim"),
+            numero = a.optInt("numero", 0), today = java.time.LocalDate.now(),
+        )
         else -> null
     }
 }

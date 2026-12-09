@@ -46,3 +46,8 @@ android {
 }
 
 // sem dependências: HTTP com HttpURLConnection, JSON com org.json e interface montada em código
+// (os testes rodam na JVM, onde o org.json do Android não existe: por isso o org.json de verdade só neles)
+dependencies {
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
+}

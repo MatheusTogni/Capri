@@ -128,8 +128,7 @@ class ToolDef(val name: String, val description: String, val required: List<Stri
 object AiPrompts {
     const val CALL_TOOL = "ligar_whatsapp"
     const val SEARCH_TOOL = "pesquisar_na_web"
-    const val SEND_TOOL = "enviar_mensagem_whatsapp"
-    const val SEND_TODAY_TOOL = "enviar_mensagens_do_dia"
+    const val AGENDA_TOOL = "agenda"
 
     /** Jeito de falar (vale também para a pesquisa). */
     const val STYLE = """Você é a Capri, uma assistente de voz que fala português do Brasil.
@@ -138,14 +137,18 @@ Suas respostas serão lidas em voz alta por um sintetizador de voz, então:
 - nunca use markdown, listas, asteriscos, emojis, tabelas ou links;
 - escreva números e siglas de um jeito fácil de falar;
 - para data e hora, use o relógio do celular informado no fim destas instruções.
-Seja simpática e direta."""
+Seja simpática e direta.
+Você aparece na tela do celular e muda de pose conforme o humor da resposta. Quando combinar, comece a resposta
+com UMA destas etiquetas: [rindo] (algo engraçado), [raiva] (brincando de irritada), [confusa] (não entendeu ou
+não sabe), [animada] (notícia boa, empolgação) ou [ok] (confirmando algo). Sem humor especial, não use etiqueta.
+A etiqueta não é falada."""
 
     /** O que cada função faz já está na descrição dela; aqui só o que ajuda a escolher entre elas. */
     const val ACTIONS = """Você age no celular usando as funções disponíveis; se nenhuma servir, só responda.
-- você só liga pelo WhatsApp (não existe ligação telefônica comum);
-- mensagens de texto também só pelo WhatsApp: você as envia sozinha, sem o usuário tocar em nada;
+- você só liga pelo WhatsApp (não existe ligação telefônica comum) e não manda mensagens;
 - para clima, notícias, resultados de jogos ou qualquer coisa atual, pesquise na web;
-- lembretes ("me lembra de X às 20h") são alarmes; coisas para não esquecer vão na lista de tarefas."""
+- lembretes com horário ("me lembra de X às 20h") são alarmes; compromissos de um dia ("dia 15 dentista")
+  e o que se repete ("toda quarta mandar mensagem pro Gabriel") vão na agenda."""
 
     const val SEARCH = "Pesquise na web para responder com informação atual."
 
@@ -161,12 +164,6 @@ Seja simpática e direta."""
             listOf("contato"), listOf(
                 p("contato", "string", "Nome do contato do jeito que o usuário falou, ex.: \"João\", \"mãe\", \"Ana da academia\"."),
                 p("video", "boolean", "true se o usuário pediu chamada de vídeo; false para ligação de voz."))),
-        ToolDef(SEND_TOOL, "Envia uma mensagem de texto pelo WhatsApp para um contato da agenda do celular. Use quando o usuário pedir para mandar ou enviar uma mensagem para alguém dizendo algum texto.",
-            listOf("contato", "texto"), listOf(
-                p("contato", "string", "Nome do contato do jeito que o usuário falou, ex.: \"Ana\", \"mãe\", \"João da academia\"."),
-                p("texto", "string", "O texto da mensagem, como o usuário quer que chegue (sem \"diz que\" ou \"fala que\"), com a pontuação certa."))),
-        ToolDef(SEND_TODAY_TOOL, "Envia pelo WhatsApp as mensagens prontas que o usuário cadastrou nas configurações para as pessoas de hoje. Use só quando o usuário pedir para enviar as mensagens de hoje ou do dia.",
-            emptyList(), emptyList()),
         ToolDef(SEARCH_TOOL, "Pesquisa na web informação atual: clima, notícias, resultados de jogos, preços, eventos recentes.",
             listOf("consulta"), listOf(
                 p("consulta", "string", "O que pesquisar, em poucas palavras."))),
@@ -181,10 +178,15 @@ Seja simpática e direta."""
                 p("hora", "integer", "Hora de 0 a 23."),
                 p("minuto", "integer", "Minuto de 0 a 59."),
                 p("descricao", "string", "Texto do lembrete, ex.: \"tomar remédio\". Vazio para despertador."))),
-        ToolDef("lista_tarefas", "Mexe na lista de tarefas (afazeres) do usuário, salva no celular: adicionar, ler, contar, remover (feita/concluída) ou limpar tudo.",
+        ToolDef(AGENDA_TOOL, "Mostra ou muda a agenda do usuário, salva no celular. Cada compromisso é de um dia só " +
+            "(data) ou se repete em dias da semana (\"toda quarta\"). Mostrar abre a agenda na tela.",
             listOf("acao"), listOf(
-                p("acao", "string", "Uma destas: adicionar, ler, contar, remover, limpar."),
-                p("texto", "string", "Para adicionar: a tarefa, curta, ex.: \"comprar pão\". Para remover: o nome ou parte do nome da tarefa."),
-                p("numero", "integer", "Para remover pela posição na lista (1 = primeira). 0 se for pelo nome."))),
+                p("acao", "string", "Uma destas: mostrar, adicionar, remover, limpar."),
+                p("texto", "string", "Para adicionar: o compromisso, curto, ex.: \"dentista\", \"mandar mensagem pro Gabriel\". Para remover: o nome ou parte dele."),
+                p("data", "string", "Dia do compromisso em AAAA-MM-DD (calcule a partir do relógio do celular). Vazio se ele se repete ou se o usuário não disse o dia (aí vale hoje)."),
+                p("dias_semana", "string", "Só para o que se repete: os dias separados por vírgula, ex.: \"quarta\" ou \"segunda,sexta\"; \"todos\" para todo dia."),
+                p("inicio", "string", "Para mostrar ou limpar: primeiro dia do período em AAAA-MM-DD. Vazio para mostrar a semana atual ou limpar tudo."),
+                p("fim", "string", "Para mostrar ou limpar: último dia do período em AAAA-MM-DD."),
+                p("numero", "integer", "Para remover pelo número que aparece na agenda da tela. 0 se for pelo nome."))),
     )
 }

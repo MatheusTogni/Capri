@@ -19,6 +19,10 @@ fun normalize(s: String): String =
         .replace(Regex("\\s+"), " ")
         .trim()
 
+/** "a, b e c" */
+fun spokenList(parts: List<String>): String =
+    if (parts.size <= 1) parts.joinToString() else parts.dropLast(1).joinToString(", ") + " e " + parts.last()
+
 class Prefs(ctx: Context) {
     private val sp = ctx.getSharedPreferences("capri", Context.MODE_PRIVATE)
 
@@ -99,6 +103,11 @@ class Prefs(ctx: Context) {
         get() = sp.getBoolean("glitchFx", true)
         set(v) = sp.edit().putBoolean("glitchFx", v).apply()
 
+    /** A Capri de corpo inteiro na tela, mudando de pose conforme a conversa (desligado: só a barrinha). */
+    var capriBody: Boolean
+        get() = sp.getBoolean("capriBody", true)
+        set(v) = sp.edit().putBoolean("capriBody", v).apply()
+
     /** Mostra no histórico os detalhes técnicos (tempos, requisições, estado do serviço). */
     var debugLogs: Boolean
         get() = sp.getBoolean("debugLogs", false)
@@ -146,6 +155,16 @@ object CapriBus {
 
     /** O usuário fechou a janela do assistente no meio da conversa: o serviço para de ouvir e de falar. */
     var onAssistCancel: (() -> Unit)? = null
+
+    /** Pose da Capri de corpo inteiro, desenhada pela janela do assistente. */
+    @Volatile var pose = Pose.CHEGANDO; private set
+    var onPose: (() -> Unit)? = null
+    fun pose(p: Pose) = main.post { if (pose != p) { pose = p; onPose?.invoke() } }
+
+    /** Agenda aberta na janela do assistente (null = fechada). Aberta, a janela não some quando a conversa acaba. */
+    @Volatile var agenda: AgendaView? = null; private set
+    var onAgenda: (() -> Unit)? = null
+    fun agenda(v: AgendaView?) = main.post { agenda = v; onAgenda?.invoke() }
 
     fun status(s: String) = main.post { status = s; onChange?.invoke(); onBar?.invoke() }
     fun bar(visible: Boolean) { barVisible = visible; main.post { onBar?.invoke() } }

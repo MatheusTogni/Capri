@@ -12,7 +12,7 @@
 
 A **Capri** é uma assistente de voz para Android, em português, chamada **segurando o botão de ligar** do celular (ela é escolhida como "App de assistente digital"). Não fica escutando nada: o microfone só abre quando você a chama e fecha quando a conversa termina.
 
-As perguntas são respondidas por IA (Groq, no plano gratuito), que também **age no celular**: liga e manda mensagens pelo WhatsApp, pesquisa na web, cria alarmes e timers, mexe na lanterna e no volume e cuida de uma lista de tarefas.
+As perguntas são respondidas por IA (Groq, no plano gratuito), que também **age no celular**: liga pelo WhatsApp, pesquisa na web, cria alarmes e timers, mexe na lanterna e no volume e cuida da sua agenda. Ela aparece **de corpo inteiro na tela** e muda de pose conforme a conversa.
 
 <!--
   Capturas de tela: salve as imagens em docs/ e descomente o bloco abaixo.
@@ -30,12 +30,12 @@ Segure o botão de ligar e diga:
 | | Você diz | A Capri |
 |---|---|---|
 | 📞 | "liga pra mãe pelo WhatsApp" | acha o contato na agenda e inicia a ligação (ou a chamada de vídeo); se houver mais de um, pergunta qual |
-| 💬 | "envie mensagem para as pessoas de hoje" | manda a mensagem pronta de cada contato do dia, sem você tocar em Enviar ([como configurar](#-mensagens-do-dia)) |
-| ✉️ | "manda pra Ana: chego em dez minutos" | mensagem avulsa: acha o contato, lê o que vai mandar, confirma e envia do mesmo jeito |
+| 📅 | "como está minha agenda essa semana?" | abre a agenda na tela e lê o que tem ([veja a agenda](#-agenda)) |
+| ✍️ | "dia quinze de dezembro adiciona na agenda dentista" | anota o compromisso no dia |
+| 🔁 | "adiciona na agenda toda quarta mandar mensagem pro Gabriel" | compromisso que aparece toda semana |
 | 🔎 | "vai chover hoje?" | pesquisa na web e responde em voz alta |
 | ⏰ | "me lembra de tomar remédio às oito" | cria o alarme no app de relógio |
 | ⏱️ | "timer de cinco minutos" | inicia o timer |
-| ✅ | "adiciona pão na lista" · "o que tem na lista?" · "risca o pão" | mantém uma lista de tarefas por voz |
 | 🔦 | "liga a lanterna" · "aumenta o volume" · "que horas são?" | executa na hora, sem passar pela IA |
 | 💭 | qualquer outra pergunta | conversa, lembrando o contexto das últimas trocas |
 
@@ -48,30 +48,20 @@ E também:
 - **Voz personalizável** — escolha entre as vozes do celular e ajuste tom, velocidade e efeitos robóticos; ela tem volume próprio e abaixa a música enquanto fala.
 - **Saudações configuráveis** ("Fala aí!") no lugar do bipe.
 - **Despedida sem IA** — "valeu Capri", "blz valeu", "tchau", "obrigado" (e variações) encerram a conversa na hora, sem gastar cota: ela responde com uma frase sorteada da sua lista ("De nada!", "Me deve essa."...). Só vale se a frase for só despedida; "valeu, e que horas são?" continua sendo pergunta. Em silêncio, ela encerra sem falar nada.
+- **Ela aparece de verdade** — a Capri surge de corpo inteiro em cima da barrinha e troca de pose conforme a conversa: chegando, ouvindo, pensando, falando, rindo, irritada, confusa, ligando, pesquisando... A cada troca ela "se teletransporta" com um glitch para outro ponto da tela. Nas respostas da IA, quem escolhe o humor é a própria IA. Dá para desligar nas configurações.
 - **Visual cyberpunk** — ao ser chamada, a tela ganha um glitch de uns 2 segundos (clarão, faixas com os canais RGB separados, linhas de varredura, um HUD que se "decodifica") e depois fica livre. Dá para desligar nas configurações.
 
-## 💬 Mensagens do dia
+## 📅 Agenda
 
-Cadastre quem recebe o quê e em que dia da semana, e peça tudo de uma vez por voz.
+Tudo por voz, e a agenda aparece num painel na tela, ao lado da Capri:
 
-1. Em **Configurações → Mensagens do dia**, toque em **+ Adicionar contato**, escolha a pessoa na agenda, marque os **dias da semana** e escreva a **mensagem pronta**.
-2. Configure o **Envio automático (acessibilidade)**, em **Permissões**. O jeito recomendado é rodar **uma vez**, no PC e com o celular em depuração USB:
-   ```bash
-   adb shell pm grant com.capri.assistente android.permission.WRITE_SECURE_SETTINGS
-   ```
-   Assim a Capri liga a acessibilidade sozinha só durante o envio e a desliga ao terminar. Sem o `adb`, ligue o serviço à mão, na tela de Acessibilidade do Android, antes de cada envio (ele também se desliga sozinho ao terminar).
-3. Segure o botão de ligar e diga **"envie mensagem para as pessoas de hoje"**. A Capri diz quem vai receber ("Vou mandar mensagem para Ana e João. Pode?"), espera o seu "pode" e envia uma mensagem por vez.
+- **Ver:** "como está minha agenda essa semana?", "o que eu tenho amanhã?", "mostra a agenda da semana que vem".
+- **Anotar num dia:** "dia quinze de dezembro adiciona na agenda dentista", "adiciona na agenda sexta que vem reunião", "anota na agenda pra 20/12 comprar presente". Sem dia, vai para hoje.
+- **Anotar o que se repete:** "adiciona na agenda toda quarta mandar mensagem pro Gabriel", "toda segunda e sexta academia", "todo dia", "dias úteis". Aparece em todas as semanas, marcado com ↻.
+- **Tirar:** "tira o segundo" (pelo número do painel), "remove dentista da agenda", "cancela a reunião de sexta". Tirar algo que se repete tira de todas as semanas.
+- **Limpar:** "limpa a agenda de amanhã" (só o que é daquele dia) ou "limpa a agenda" (tudo), sempre com um "tem certeza?".
 
-Quem já recebeu hoje é pulado se você repetir o pedido, e o resultado ("Enviei 3 de 3") chega numa notificação. Se um contato falhar (por exemplo, número sem WhatsApp), os outros seguem normalmente.
-
-> [!NOTE]
-> **Apps de banco costumam marcar como suspeito um app com acessibilidade ligada.** Por isso a Capri mantém o serviço desligado e o liga só enquanto envia; se ninguém o usar logo depois de ligado, ele se desliga sozinho. Enquanto ele estiver ligado, o app do banco pode reclamar.
-
-> [!IMPORTANT]
-> Para enviar, o celular precisa estar **desbloqueado e com a tela acesa**. No Android 13+, o Android pode bloquear o botão do serviço de acessibilidade: abra *Informações do app → ⋮ → Permitir configurações restritas* e tente de novo.
-
-> [!WARNING]
-> O WhatsApp não tem API oficial para o número pessoal e o link `wa.me` só deixa o texto pronto na conversa. O toque em Enviar é uma **automação**: uma atualização do WhatsApp pode mudar a tela e exigir ajuste, e automação de mensagens vai contra os termos de uso dele. Com poucos contatos pessoais o risco de bloqueio é baixo, mas existe.
+Com o painel aberto, a janela fica na tela depois de ela responder: toque na barrinha para pedir mais alguma coisa, ou fora dela para fechar. A agenda não avisa sozinha; ela aparece quando você pergunta.
 
 ## 🧭 Como funciona
 
@@ -126,8 +116,6 @@ Fundo `#0B0710` e painéis `#160C16`, com os cantos superior esquerdo e inferior
 | ✅ | Assistente digital padrão | ser chamada pelo botão de ligar (é a única forma de ativá-la) |
 | ✅ | Aparecer sobre outros apps | abrir o WhatsApp ou o relógio quando o app não está aberto |
 | ➕ | Contatos e telefone | encontrar o contato e iniciar a chamada no WhatsApp |
-| ➕ | Acessibilidade | tocar em Enviar no WhatsApp para mandar as mensagens (só vê o WhatsApp e fica ligada só durante o envio) |
-| ➕ | Alterar configurações seguras *(só por `adb`)* | a Capri ligar e desligar sozinha o serviço de acessibilidade, só ao enviar; sem ela, você liga o serviço à mão |
 | ➕ | Alarmes | criar timers e alarmes no app de relógio |
 | ➕ | Instalar apps desconhecidos | instalar as versões novas pelo card de atualização (sempre com a sua confirmação) |
 
@@ -139,8 +127,7 @@ Fundo `#0B0710` e painéis `#160C16`, com os cantos superior esquerdo e inferior
 - A pergunta é transcrita pelo reconhecedor de voz do Android e o **texto** vai para o Groq.
 - A chave de API fica salva apenas no aparelho, e o backup automático do Android está desativado.
 - O histórico do que ela ouviu e respondeu fica num arquivo local e pode ser apagado pelo app.
-- Os contatos e as mensagens de *Mensagens do dia* ficam só no aparelho (`mensagens.json`).
-- O serviço de acessibilidade é opcional e fica **desligado**: ele liga durante um envio que você pediu e confirmou e se desliga ao terminar. Enquanto ligado, só recebe a tela do WhatsApp e nunca lê nem guarda conversas.
+- A agenda fica só no aparelho (`agenda.json`).
 
 <details>
 <summary><b>🧩 Destaques técnicos</b></summary>
@@ -149,10 +136,10 @@ Fundo `#0B0710` e painéis `#160C16`, com os cantos superior esquerdo e inferior
 
 - **Assistente do sistema, sem escuta contínua** — um `VoiceInteractionService` (com sessão e reconhecedor, que o Android exige) coloca a Capri na lista de assistentes digitais. A sessão mostra a barrinha "ouvindo", o que mantém o app em primeiro plano e libera o microfone, e acorda o serviço principal em modo "uma conversa só": ele responde e se desliga. O reconhecedor de voz que acompanha o assistente apenas repassa os pedidos para o do Google, para não deixar outros apps sem reconhecimento de voz.
 - **Serviço em primeiro plano do tipo microfone, só durante a conversa** — sobe quando o botão é apertado e cai quando a conversa termina, então não há o que o Android silenciar ou rebaixar em segundo plano.
-- **Mensagens no WhatsApp sem tocar em Enviar** — o WhatsApp só deixa abrir a conversa com o texto pronto (`wa.me/<número>?text=...`); o toque em Enviar é feito por um **serviço de acessibilidade** ([`WhatsAppSender.kt`](app/src/main/java/com/capri/assistente/WhatsAppSender.kt)). Pela configuração, o Android só entrega a ele a tela do WhatsApp (`packageNames`); ele ignora tudo enquanto não há uma fila de envio pedida por voz e só procura o botão Enviar. Manda um contato por vez, confere que o botão sumiu e segue; quem falhar não trava os outros. Como apps de banco marcam como suspeito um app com acessibilidade ligada, o serviço só fica ligado durante o envio: com a permissão `WRITE_SECURE_SETTINGS` (concedida uma vez por `adb`) a Capri o liga e desliga sozinha, mexendo só na entrada dela na lista de serviços do Android; ele se desliga ao terminar e, se ninguém o usar, alguns segundos depois de ligado.
-- **Function calling** com 9 ferramentas (ligação e mensagem no WhatsApp, mensagens do dia, pesquisa na web, lanterna, volume, timer, alarme, lista de tarefas) atrás de uma interface `AiProvider`. A busca na web do Groq (`browser_search`) vai na mesma chamada das funções, então uma pergunta que precisa de pesquisa custa uma chamada só; se o Groq recusar a mistura, ela cai sozinha para o modo de duas chamadas.
+- **Function calling** com 7 ferramentas (ligação no WhatsApp, pesquisa na web, lanterna, volume, timer, alarme, agenda) atrás de uma interface `AiProvider`. A busca na web do Groq (`browser_search`) vai na mesma chamada das funções, então uma pergunta que precisa de pesquisa custa uma chamada só; se o Groq recusar a mistura, ela cai sozinha para o modo de duas chamadas.
 - **Feita para o plano gratuito** — distingue cota esgotada, servidor sobrecarregado, timeout e chave inválida; só troca para o modelo reserva em recusas rápidas (sem somar esperas), lê o `retry-after` do 429 para não fazer pedido nenhum enquanto a cota não volta e avisa em voz alta em quanto tempo ela volta. Modelo principal e reserva se escolhem numa lista nas configurações.
-- **Comandos locais sem IA** (regex sobre o texto normalizado) para os pedidos mais comuns, entre eles "envie mensagem para as pessoas de hoje": resposta instantânea e sem gastar cota.
+- **Comandos locais sem IA** (regex sobre o texto normalizado) para os pedidos mais comuns, inclusive a agenda com datas faladas ("dia quinze de dezembro", "sexta que vem", "toda quarta"): resposta instantânea e sem gastar cota.
+- **Humor nas poses** — a IA pode começar a resposta com uma etiqueta (`[rindo]`, `[raiva]`, `[confusa]`, `[animada]`, `[ok]`), que escolhe a pose da Capri e sai do texto antes de ele ser falado.
 - **Ligações pelo WhatsApp sem API oficial** — localiza no `ContactsContract` as entradas de voz/vídeo que o WhatsApp cria em cada contato, com pontuação por nome e desambiguação por voz ("qual deles?").
 - **Processamento de áudio próprio** — a fala do TTS é gerada em PCM e passa por modulação em anel, redução de bits e eco antes de tocar no `AudioTrack`.
 - **Latência medida por etapa** (abrir o microfone, fala, silêncio, resposta da IA, início da voz) e registrada no histórico, para achar onde a resposta demora.
@@ -171,14 +158,15 @@ Tudo fica em `app/src/main/java/com/capri/assistente/`:
 
 | Arquivo | O que faz |
 |---|---|
-| `CapriService.kt` | a conversa: ouvir, pensar, falar; sobe só durante ela e cuida das perguntas pendentes ("qual deles?", "pode mandar?") |
-| `assist/AssistantSession.kt` | serviço de assistente digital, sessão e barra "ouvindo" |
+| `CapriService.kt` | a conversa: ouvir, pensar, falar; sobe só durante ela e cuida das perguntas pendentes ("qual deles?", "tem certeza?") e escolhe a pose |
+| `assist/AssistantSession.kt` | serviço de assistente digital e a janela: Capri de corpo inteiro, agenda e barra "ouvindo" |
 | `assist/RecognitionProxy.kt` | reconhecedor que repassa os pedidos ao do Google |
 | `Ai.kt`, `Groq.kt`, `Brain.kt` | ferramentas e prompts, provedor Groq (cota e modelo reserva) e histórico da conversa |
-| `Commands.kt` | comandos locais sem IA, despedida, "sim/não" e "pessoas de hoje", e a execução dos comandos |
-| `Todo.kt` | lista de tarefas por voz |
+| `Commands.kt` | comandos locais sem IA, despedida, "sim/não" e a execução dos comandos |
+| `Agenda.kt` | agenda: dados, datas faladas, pedidos por voz e respostas |
+| `Pose.kt`, `CapriSpriteView.kt` | as poses (imagens em `arte/poses`), o humor vindo da IA e o teleporte entre poses |
+| `AgendaPanelView.kt` | o painel da agenda na tela |
 | `WhatsApp.kt` | achar o contato e ligar pelo WhatsApp |
-| `WhatsAppSender.kt`, `MessageStore.kt` | envio automático (acessibilidade) e contatos com mensagem pronta |
 | `RoboVoice.kt`, `PhoneVoices.kt` | voz robótica e vozes do celular |
 | `MainActivity.kt`, `SettingsActivity.kt` | telas principal e de configurações |
 | `Neon.kt`, `NeonActivity.kt`, `CapriBarView.kt`, `GlitchView.kt` | paleta, peças visuais e efeitos |

@@ -1,7 +1,6 @@
 package com.capri.assistente
 
 import android.Manifest
-import android.app.KeyguardManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -24,6 +23,7 @@ import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import com.capri.assistente.assist.Recognizers
+import java.time.LocalDate
 import java.util.Locale
 
 /**
@@ -56,12 +56,9 @@ class CapriService : Service() {
     private var appliedVoice: String? = null // voz já aplicada no tts (null = nenhuma ainda)
     private var pendingCall: WhatsApp.Contact? = null // liga quando terminar de falar
     private var pendingChoice: List<WhatsApp.Contact>? = null // "qual deles?" aguardando resposta
-    private var pendingMsgText: String? = null // se não for null, o "qual deles?" é de uma mensagem avulsa (com este texto), não de uma ligação
-    private var pendingSend: List<SendJob>? = null // "vou mandar para..., pode?" aguardando sim ou não
-    private var pendingDispatch: List<SendJob>? = null // entrega a fila ao serviço de envio quando terminar de falar
-    private lateinit var todos: TodoStore
-    private var pendingTodo: List<String>? = null // "qual delas?" da lista de tarefas
-    private var pendingClear = false // "tem certeza?" antes de limpar a lista
+    private lateinit var agenda: AgendaStore
+    private var pendingAgenda: List<AgendaItem>? = null // "qual deles?" ao remover da agenda
+    private var pendingClear: AgendaCommand.Clear? = null // "tem certeza?" antes de limpar a agenda
     private var pendingShutdown = false // encerra a conversa quando terminar de falar
     private var followUp = false // ouvindo logo depois de responder (modo conversa)
     private var brain: Brain? = null
@@ -120,7 +117,7 @@ class CapriService : Service() {
 
     private fun init() {
         prefs = Prefs(this)
-        todos = TodoStore(this)
+        agenda = AgendaStore(this)
         CapriBus.init(this)
         createChannel()
         promote(buildNotification("Carregando..."))
@@ -202,7 +199,7 @@ class CapriService : Service() {
         androidRecognizer = sr
         var done = false
         sr.setRecognitionListener(object : android.speech.RecognitionListener {
-            override fun onReadyForSpeech(params: Bundle?) { Timing.mark("micPronto") }
+            override fun onReadyForSpeech(params: Bundle?) { Timing.mark("micPronto"); CapriBus.pose(Pose.OUVINDO) }
             override fun onBeginningOfSpeech() {}
             override fun onRmsChanged(rmsdB: Float) {}
             override fun onBufferReceived(buffer: ByteArray?) {}
@@ -262,7 +259,7 @@ class CapriService : Service() {
     private fun cannotListen(log: String, spoken: String) {
         CapriBus.log("⚠️ $log")
         pendingShutdown = true
-        speak(spoken)
+        speak(spoken, Pose.ERRO)
     }
 
     private fun destroyAndroidRecognizer() {
@@ -282,10 +279,8 @@ class CapriService : Service() {
 
     private fun noQuestion() {
         pendingChoice = null
-        pendingMsgText = null
-        pendingSend = null // silêncio na confirmação: não manda nada
-        pendingTodo = null
-        pendingClear = false
+        pendingAgenda = null
+        pendingClear = null // silêncio no "tem certeza?": não apaga nada
         if (followUp) {
             // silêncio depois da resposta: a conversa acabou, sem alarde
             followUp = false
@@ -293,6 +288,7 @@ class CapriService : Service() {
             return
         }
         CapriBus.log("🤷 Não ouvi nenhuma pergunta.")
+        CapriBus.pose(Pose.CONFUSA)
         beep(ToneGenerator.TONE_PROP_NACK)
         main.postDelayed({ endConversation() }, 400)
     }
@@ -308,46 +304,35 @@ class CapriService : Service() {
         // despedida ("valeu Capri", "tchau"): encerra sem passar pela IA, até no meio de um "qual deles?"
         if (Goodbye.matches(q)) { sayGoodbye(); return }
         setStatus("Pensando...")
+        CapriBus.pose(Pose.PENSANDO)
+        val today = LocalDate.now()
 
-        // resposta para "qual deles?" de uma ligação ou de uma mensagem avulsa
+        // resposta para "qual deles?" de uma ligação
         pendingChoice?.let { options ->
             pendingChoice = null
-            val msgText = pendingMsgText
-            pendingMsgText = null
             val c = WhatsApp.pick(q, options)
-            when {
-                c == null -> speak("Não entendi qual deles. Pode pedir de novo.")
-                msgText != null -> prepareMessage(c, msgText)
-                else -> startCall(c)
-            }
+            if (c == null) speak("Não entendi qual deles. Pode pedir de novo.", Pose.CONFUSA) else startCall(c)
             return
         }
-        // "vou mandar para..., pode?": só manda com um sim claro; qualquer outra resposta cancela
-        pendingSend?.let { jobs ->
-            pendingSend = null
-            if (Yes.matches(q)) confirmSend(jobs) else speak("Tá bom, não mandei nada.")
+        // agenda: "qual deles?" e "tem certeza?" aguardando resposta
+        pendingAgenda?.let { options ->
+            pendingAgenda = null
+            agendaReply(agenda.removeChoice(q, options, today, CapriBus.agenda))
             return
         }
-        // lista de tarefas: "qual delas?" e "tem certeza?" aguardando resposta
-        pendingTodo?.let { options ->
-            pendingTodo = null
-            todoReply(todos.removeChoice(q, options))
-            return
-        }
-        if (pendingClear) {
-            pendingClear = false
-            todoReply(todos.confirmClear(q))
+        pendingClear?.let { c ->
+            pendingClear = null
+            agendaReply(agenda.confirmClear(q, c, today))
             return
         }
 
-        // pedidos simples (lista, lanterna, volume, hora, timer) nem passam pela IA
-        TodoParser.parse(q, todos)?.let { runCommand(it); return }
+        // pedidos simples (agenda, lanterna, volume, hora, timer) nem passam pela IA
+        AgendaParser.parse(q, today) { agenda.find(it, agenda.all(today)).isNotEmpty() }?.let { runCommand(it); return }
         LocalCommands.parse(q)?.let { runCommand(it); return }
-        MessageParser.parse(q)?.let { runCommand(it); return }
 
         val groqKey = prefs.groqKey
         if (groqKey.isBlank()) {
-            speak("Você ainda não colocou a chave do Groq no aplicativo.")
+            speak("Você ainda não colocou a chave do Groq no aplicativo.", Pose.ERRO)
             return
         }
         val models = listOf(prefs.groqModel, prefs.groqBackup)
@@ -362,20 +347,16 @@ class CapriService : Service() {
             val reply = try {
                 b.ask(q)
             } catch (e: Exception) {
-                Brain.Reply.Text(HttpErrors.spoken(e))
+                Brain.Reply.Text(HttpErrors.spoken(e), Pose.ERRO)
             }
             // conversa fechada enquanto a IA pensava (turn mudou): descarta a resposta
             when (reply) {
-                is Brain.Reply.Text -> main.post { if (!destroyed && myTurn == turn) speak(reply.text) }
+                is Brain.Reply.Text -> main.post { if (!destroyed && myTurn == turn) speak(reply.text, reply.pose ?: Pose.FALANDO) }
                 is Brain.Reply.Action -> main.post { if (!destroyed && myTurn == turn) runCommand(reply.command) }
                 is Brain.Reply.WhatsAppCall -> {
                     // null = sem permissão de contatos
                     val found = try { WhatsApp.find(this, reply.contact, reply.video) } catch (_: SecurityException) { null }
                     main.post { if (!destroyed && myTurn == turn) onCallRequest(reply, found) }
-                }
-                is Brain.Reply.WhatsAppMessage -> {
-                    val found = try { WhatsApp.find(this, reply.contact, false) } catch (_: SecurityException) { null }
-                    main.post { if (!destroyed && myTurn == turn) onMessageRequest(reply, found) }
                 }
             }
         }.start()
@@ -383,13 +364,10 @@ class CapriService : Service() {
 
     /** O usuário se despediu: fala uma frase da lista e encerra (sem frase na lista, encerra calada). */
     private fun sayGoodbye() {
-        // o que estava pendente ("qual deles?", "tem certeza?", "pode mandar?") é cancelado, nada é feito
+        // o que estava pendente ("qual deles?", "tem certeza?") é cancelado, nada é feito
         pendingChoice = null
-        pendingMsgText = null
-        pendingSend = null
-        pendingDispatch = null
-        pendingTodo = null
-        pendingClear = false
+        pendingAgenda = null
+        pendingClear = null
         val phrase = pickFarewell()
         if (phrase == null) {
             CapriBus.log("👋 Conversa encerrada pela despedida")
@@ -397,7 +375,7 @@ class CapriService : Service() {
             return
         }
         pendingShutdown = true
-        speak(phrase)
+        speak(phrase, Pose.TCHAU)
     }
 
     private var lastFarewell = ""
@@ -412,34 +390,35 @@ class CapriService : Service() {
     // ---------- 2a. Comandos no celular ----------
 
     private fun runCommand(c: Command) {
-        if (c is Command.Todo) {
-            CapriBus.debug("📝 Lista: ${c.javaClass.simpleName}")
-            todoReply(todos.run(c))
+        if (c is AgendaCommand) {
+            CapriBus.debug("📅 Agenda: ${c.javaClass.simpleName}")
+            agendaReply(agenda.run(c, LocalDate.now(), CapriBus.agenda))
             return
         }
         if (c == Command.Shutdown) {
             CapriBus.log("⏻ Conversa encerrada por voz")
             pendingShutdown = true
-            speak("Tá bom, vou parar de ouvir.")
-            return
-        }
-        if (c == Command.SendToday) {
-            prepareToday()
+            speak("Tá bom, vou parar de ouvir.", Pose.TCHAU)
             return
         }
         // timer/alarme abrem o app de relógio: com o app fechado precisa de "aparecer sobre outros apps"
         if (c.opensApp && !Settings.canDrawOverlays(this) && !CapriBus.uiVisible) {
-            speak("Para isso com o aplicativo fechado, preciso da permissão de aparecer sobre outros apps. Ativa nas configurações da Capri.")
+            speak("Para isso com o aplicativo fechado, preciso da permissão de aparecer sobre outros apps. Ativa nas configurações da Capri.", Pose.ERRO)
             return
         }
         CapriBus.debug("⚡ Comando: ${c.javaClass.simpleName}")
+        val pose = when (c) {
+            is Command.Torch, is Command.Volume -> Pose.OK
+            is Command.Timer, is Command.Alarm -> Pose.TIMER
+            else -> Pose.FALANDO
+        }
         val answer = CommandRunner(this).run(c)
         if (answer.isBlank()) {
             // ex.: volume no mudo — não tem o que falar
             mode = Mode.SPEAKING
             afterSpeaking()
         } else {
-            speak(answer)
+            speak(answer, pose)
         }
     }
 
@@ -447,14 +426,14 @@ class CapriService : Service() {
 
     private fun onCallRequest(req: Brain.Reply.WhatsAppCall, found: List<WhatsApp.Contact>?) {
         when {
-            found == null -> speak("Preciso da permissão de contatos para ligar. Libera ela nas permissões do aplicativo.")
-            found.isEmpty() -> speak("Não encontrei ${req.contact} com WhatsApp nos seus contatos.")
+            found == null -> speak("Preciso da permissão de contatos para ligar. Libera ela nas permissões do aplicativo.", Pose.ERRO)
+            found.isEmpty() -> speak("Não encontrei ${req.contact} com WhatsApp nos seus contatos.", Pose.CONFUSA)
             found.size == 1 -> startCall(found[0])
             else -> {
                 val options = found.take(4)
                 pendingChoice = options
                 val names = options.map { it.name }
-                speak("Encontrei ${names.dropLast(1).joinToString(", ")} e ${names.last()}. Qual deles?")
+                speak("Encontrei ${spokenList(names)}. Qual deles?", Pose.CONFUSA)
             }
         }
     }
@@ -462,15 +441,15 @@ class CapriService : Service() {
     private fun startCall(c: WhatsApp.Contact) {
         // com o app fechado, o Android só deixa abrir o WhatsApp com "aparecer sobre outros apps"
         if (!Settings.canDrawOverlays(this) && !CapriBus.uiVisible) {
-            speak("Para eu ligar com o aplicativo fechado, preciso da permissão de aparecer sobre outros apps. Ativa nas configurações da Capri.")
+            speak("Para eu ligar com o aplicativo fechado, preciso da permissão de aparecer sobre outros apps. Ativa nas configurações da Capri.", Pose.ERRO)
             return
         }
         if (checkSelfPermission(Manifest.permission.CALL_PHONE) != PackageManager.PERMISSION_GRANTED) {
-            speak("Preciso da permissão de fazer ligações para abrir a chamada no WhatsApp. Libera ela nas permissões do aplicativo.")
+            speak("Preciso da permissão de fazer ligações para abrir a chamada no WhatsApp. Libera ela nas permissões do aplicativo.", Pose.ERRO)
             return
         }
         pendingCall = c
-        speak(if (c.video) "Chamada de vídeo com ${c.name}." else "Ligando para ${c.name} no WhatsApp.")
+        speak(if (c.video) "Chamada de vídeo com ${c.name}." else "Ligando para ${c.name} no WhatsApp.", Pose.LIGANDO)
     }
 
     private fun launchCall(c: WhatsApp.Contact) {
@@ -482,111 +461,11 @@ class CapriService : Service() {
         } catch (e: SecurityException) {
             CapriBus.log("❌ Não consegui abrir o WhatsApp: ${e.message}")
             pendingShutdown = true
-            speak("Preciso da permissão de fazer ligações para abrir a chamada no WhatsApp. Libera ela nas permissões do aplicativo.")
+            speak("Preciso da permissão de fazer ligações para abrir a chamada no WhatsApp. Libera ela nas permissões do aplicativo.", Pose.ERRO)
         } catch (e: Exception) {
             CapriBus.log("❌ Não consegui abrir o WhatsApp: ${e.message}")
             endConversation()
         }
-    }
-
-    // ---------- 2c. Mensagens pelo WhatsApp ----------
-
-    /** "Envie mensagem para as pessoas de hoje": quem é de hoje, nas configurações, e ainda não recebeu hoje. */
-    private fun prepareToday() {
-        val store = MessageStore(this)
-        if (store.forToday().isEmpty()) { speak("Hoje não tem ninguém na sua lista de mensagens."); return }
-        val due = store.dueToday()
-        if (due.isEmpty()) { speak("Já mandei as mensagens de hoje para todo mundo."); return }
-        askSend(due.map { SendJob(it.id, it.name, it.phone, it.text) }, readText = false)
-    }
-
-    /** Mensagem avulsa pedida à IA ("manda pra Ana: chego em 10 minutos"). [found] null = sem permissão de contatos. */
-    private fun onMessageRequest(req: Brain.Reply.WhatsAppMessage, found: List<WhatsApp.Contact>?) {
-        when {
-            found == null -> speak("Preciso da permissão de contatos para mandar a mensagem. Libera ela nas permissões do aplicativo.")
-            found.isEmpty() -> speak("Não encontrei ${req.contact} com WhatsApp nos seus contatos.")
-            found.size == 1 -> prepareMessage(found[0], req.text)
-            else -> {
-                val options = found.take(4)
-                pendingChoice = options
-                pendingMsgText = req.text
-                speak("Encontrei ${spokenList(options.map { it.name })}. Qual deles?")
-            }
-        }
-    }
-
-    private fun prepareMessage(c: WhatsApp.Contact, text: String) {
-        val phone = try { WhatsApp.phoneOf(this, c.contactId) } catch (_: SecurityException) { null }
-        if (phone == null) { speak("Não achei o número de ${c.name}."); return }
-        askSend(listOf(SendJob(0, c.name, phone, text)), readText = true)
-    }
-
-    /** Mensagem enviada não volta: diz para quem vai e só manda depois de um "sim". */
-    private fun askSend(jobs: List<SendJob>, readText: Boolean) {
-        sendBlocker()?.let { speak(it); return }
-        pendingSend = jobs
-        val who = spokenList(jobs.map { it.name })
-        speak(if (readText && jobs.size == 1) "Vou mandar para $who: ${jobs[0].text}. Pode?"
-              else "Vou mandar mensagem para $who. Pode?")
-    }
-
-    private fun confirmSend(jobs: List<SendJob>) {
-        sendBlocker()?.let { speak(it); return } // pode ter mudado desde a pergunta (ex.: o celular bloqueou)
-        pendingDispatch = jobs
-        speak(if (jobs.size == 1) "Mandando." else "Mandando as ${jobs.size} mensagens.")
-    }
-
-    /**
-     * Depois do "Mandando.": entrega a fila ao serviço de envio, que segue sozinho enquanto a conversa fecha.
-     * A acessibilidade fica desligada o resto do tempo (apps de banco reclamam dela ligada): com a permissão
-     * especial a Capri a liga só agora e espera o Android conectar o serviço; o próprio serviço se desliga ao terminar.
-     */
-    private fun dispatchSend(jobs: List<SendJob>) {
-        hideBar()
-        mode = Mode.THINKING // enquanto o serviço liga, nada mais é ouvido
-        if (WhatsAppSendService.instance == null && WhatsAppSendService.canToggle(this)) {
-            CapriBus.debug("♿ Ligando o envio automático só para este envio")
-            if (!WhatsAppSendService.setEnabled(this, true)) { sendFailed(); return }
-        }
-        handOver(jobs, 0)
-    }
-
-    /** Tenta entregar a fila; o serviço pode levar um instante para conectar depois de ligado. */
-    private fun handOver(jobs: List<SendJob>, waitedMs: Int) {
-        if (destroyed) return
-        if (WhatsAppSendService.enqueue(jobs)) {
-            CapriBus.log("✉️ Enviando ${jobs.size} mensagem(ns) pelo WhatsApp")
-            endConversation()
-            return
-        }
-        if (waitedMs < SENDER_WAIT_MS) {
-            main.postDelayed({ handOver(jobs, waitedMs + 200) }, 200)
-            return
-        }
-        // não conectou: desfaz o que ligou (sem derrubar um envio que já esteja rodando)
-        if (!WhatsAppSendService.isBusy) WhatsAppSendService.setEnabled(this, false)
-        sendFailed()
-    }
-
-    private fun sendFailed() {
-        CapriBus.log("❌ Não consegui começar o envio das mensagens")
-        pendingShutdown = true
-        speak("Não consegui começar o envio. Confere o envio automático nas configurações.")
-    }
-
-    /** Por que não dá para mandar agora (já como frase falada); null se dá. */
-    private fun sendBlocker(): String? = when {
-        // com a permissão especial a Capri liga o serviço sozinha na hora de enviar; sem ela, ele precisa estar ligado
-        !WhatsAppSendService.canToggle(this) && !WhatsAppSendService.isEnabled(this) ->
-            "Para mandar mensagens, preciso do envio automático ligado. Liga na tela de acessibilidade, nas permissões da Capri, e pede de novo."
-        !WhatsAppSendService.canToggle(this) && WhatsAppSendService.instance == null ->
-            "O envio automático ainda está iniciando. Tenta de novo em instantes."
-        WhatsAppSendService.isBusy -> "Ainda estou mandando as mensagens anteriores. Espera terminar."
-        WhatsApp.installedPackage(this) == null -> "Não encontrei o WhatsApp neste celular."
-        !Settings.canDrawOverlays(this) ->
-            "Para mandar mensagens, preciso da permissão de aparecer sobre outros apps. Ativa nas configurações da Capri."
-        getSystemService(KeyguardManager::class.java).isKeyguardLocked -> "Desbloqueia o celular para eu poder mandar."
-        else -> null
     }
 
     private fun listenForChoice() {
@@ -608,10 +487,16 @@ class CapriService : Service() {
 
     // ---------- 3. Falar ----------
 
-    private fun speak(text: String) {
+    /**
+     * Fala [text] com a Capri na [pose]. Uma resposta que não é da agenda ([keepAgenda] false) fecha o painel da
+     * agenda, se estiver aberto: o assunto mudou.
+     */
+    private fun speak(text: String, pose: Pose = Pose.FALANDO, keepAgenda: Boolean = false) {
         Timing.mark("resposta")
         mode = Mode.SPEAKING
         CapriBus.log("🤖 Capri: $text")
+        CapriBus.pose(pose)
+        if (!keepAgenda && CapriBus.agenda != null) CapriBus.agenda(null)
         val clean = text.replace(Regex("[*#_`>|]"), " ").take(3900)
         // o microfone fica fechado enquanto ela fala; apertar o botão de novo interrompe
         setStatus("Falando...")
@@ -641,27 +526,24 @@ class CapriService : Service() {
         if (mode != Mode.SPEAKING || destroyed) return
         if (pendingShutdown) { endConversation(); return }
         pendingCall?.let { c -> pendingCall = null; launchCall(c); return }
-        pendingDispatch?.let { jobs -> pendingDispatch = null; dispatchSend(jobs); return }
-        if (pendingChoice != null || pendingTodo != null || pendingClear || pendingSend != null) { listenForChoice(); return }
+        if (pendingChoice != null || pendingAgenda != null || pendingClear != null) { listenForChoice(); return }
         if (prefs.conversationMode) listenForFollowUp() else endConversation()
     }
 
-    /** Fala a resposta da lista e guarda a pergunta pendente ("qual delas?", "tem certeza?"). */
-    private fun todoReply(r: TodoReply) {
-        pendingTodo = r.choices
+    /** Fala a resposta da agenda, mostra o painel e guarda a pergunta pendente ("qual deles?", "tem certeza?"). */
+    private fun agendaReply(r: AgendaReply) {
+        pendingAgenda = r.choices
         pendingClear = r.confirmClear
-        speak(r.text)
+        r.view?.let { CapriBus.agenda(it) }
+        speak(r.text, if (r.confused) Pose.CONFUSA else Pose.AGENDA, keepAgenda = true)
     }
 
     /** Corta a fala no meio (quando apertam o botão de ligar de novo enquanto ela fala). */
     private fun stopSpeaking() {
         pendingCall = null // "Ligando para..." interrompido = ligação cancelada
-        pendingDispatch = null // "Mandando..." interrompido = nada é enviado
-        pendingSend = null
-        pendingMsgText = null
         pendingChoice = null
-        pendingTodo = null
-        pendingClear = false // interrompeu o "tem certeza?": não apaga nada
+        pendingAgenda = null
+        pendingClear = null // interrompeu o "tem certeza?": não apaga nada
         pendingShutdown = false // chamou de novo enquanto se despedia: a conversa continua
         speaker?.stop()
     }
@@ -764,6 +646,5 @@ class CapriService : Service() {
         private const val CHANNEL = "capri_min"
         private const val NOTIF_ID = 1
         private const val WAKE_LOCK_MS = 15 * 60 * 1000L // segurança: uma conversa não passa disso
-        private const val SENDER_WAIT_MS = 6_000 // quanto esperar o serviço de envio conectar depois de ligado
     }
 }

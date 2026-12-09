@@ -9,7 +9,6 @@ import android.graphics.Typeface
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.provider.ContactsContract
 import android.provider.Settings
 import android.speech.tts.TextToSpeech
 import android.speech.tts.Voice
@@ -46,14 +45,11 @@ class SettingsActivity : NeonActivity() {
     private lateinit var permsHeader: Button
     private lateinit var permsBox: LinearLayout
     private lateinit var assistBox: LinearLayout
-    private lateinit var msgBox: LinearLayout
-    private lateinit var msgStore: MessageStore
     private var permsOpen = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         prefs = Prefs(this)
-        msgStore = MessageStore(this)
         applyWindowColors()
 
         val pad = dp(16)
@@ -86,7 +82,7 @@ class SettingsActivity : NeonActivity() {
         root.addView(groqInput, blockParams(dp(6)))
         root.addView(mono(11f, Neon.MUTED).apply {
             text = "Use a conta no plano grátis. Quando a cota acaba, o Groq só recusa os pedidos e a Capri para de " +
-                "responder perguntas até a cota voltar (lanterna, volume, timer e lista continuam funcionando)."
+                "responder perguntas até a cota voltar (lanterna, volume, timer e agenda continuam funcionando)."
             setPadding(0, dp(4), 0, 0)
         })
 
@@ -197,6 +193,9 @@ class SettingsActivity : NeonActivity() {
         var glitchFx = prefs.glitchFx
         root.addView(toggle("Efeito cyberpunk (glitch) na entrada, ao chamar a Capri", glitchFx) { glitchFx = it },
             LinearLayout.LayoutParams(MATCH_PARENT, dp(48)).apply { topMargin = dp(6) })
+        var capriBody = prefs.capriBody
+        root.addView(toggle("Mostrar a Capri de corpo inteiro na tela", capriBody) { capriBody = it },
+            LinearLayout.LayoutParams(MATCH_PARENT, dp(48)).apply { topMargin = dp(8) })
 
         root.addView(label("Histórico"))
         var debugLogs = prefs.debugLogs
@@ -216,27 +215,12 @@ class SettingsActivity : NeonActivity() {
                 prefs.greetings = greetInput.text.toString()
                 prefs.farewells = farewellInput.text.toString()
                 prefs.glitchFx = glitchFx
+                prefs.capriBody = capriBody
                 prefs.debugLogs = debugLogs
                 Toast.makeText(this@SettingsActivity, "Salvo!", Toast.LENGTH_SHORT).show()
                 finish()
             }
         }, LinearLayout.LayoutParams(MATCH_PARENT, dp(48)).apply { topMargin = dp(18) })
-
-        // ---- mensagens do dia: contatos com mensagem pronta e dia(s) da semana (salvos na hora, sem o "Salvar") ----
-        root.addView(label("Mensagens do dia"))
-        root.addView(mono(11f, Neon.MUTED).apply {
-            text = "Cadastre contatos com uma mensagem pronta e os dias da semana. Depois diga \"envie mensagem para as " +
-                "pessoas de hoje\" e a Capri manda sozinha, sem você tocar em Enviar. Precisa do envio automático " +
-                "(acessibilidade), em Permissões, mais abaixo."
-            setPadding(0, dp(4), 0, 0)
-        })
-        msgBox = panel(Neon.GREEN)
-        root.addView(msgBox, blockParams(dp(6)))
-        root.addView(neonButton("+ Adicionar contato", Neon.GREEN).apply {
-            textSize = 12f
-            setOnClickListener { pickMessageContact() }
-        }, LinearLayout.LayoutParams(MATCH_PARENT, dp(44)).apply { topMargin = dp(8) })
-        refreshMessages()
 
         // ---- botão de ligar: a Capri como assistente do celular ----
         root.addView(label("Botão de ligar"))
@@ -290,124 +274,6 @@ class SettingsActivity : NeonActivity() {
         }, LinearLayout.LayoutParams(MATCH_PARENT, dp(44)).apply { topMargin = dp(10) })
     }
 
-    // ---------- mensagens do dia ----------
-
-    private fun refreshMessages() {
-        msgBox.removeAllViews()
-        val list = msgStore.all()
-        if (list.isEmpty()) {
-            msgBox.addView(mono(12f, Neon.MUTED).apply { text = "Nenhum contato cadastrado." })
-            return
-        }
-        list.forEachIndexed { i, m ->
-            msgBox.addView(LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                addView(mono(14f, Neon.GREEN).apply { text = m.name })
-                addView(mono(11f, Neon.CYAN).apply {
-                    text = Weekdays.label(m.days)
-                    setPadding(0, dp(2), 0, 0)
-                })
-                addView(mono(11f, Neon.MUTED).apply {
-                    text = m.text.replace('\n', ' ').take(70) + if (m.text.length > 70) "…" else ""
-                    setPadding(0, dp(2), 0, 0)
-                })
-                setOnClickListener { editMessage(m) }
-            }, blockParams(if (i == 0) 0 else dp(12)))
-        }
-    }
-
-    /** Abre a agenda do celular; o contato escolhido volta em [onActivityResult] e o diálogo de edição abre. */
-    private fun pickMessageContact() {
-        try {
-            startActivityForResult(Intent(Intent.ACTION_PICK, ContactsContract.CommonDataKinds.Phone.CONTENT_URI), REQ_PICK)
-        } catch (_: Exception) {
-            Toast.makeText(this, "Não consegui abrir a agenda do celular.", Toast.LENGTH_LONG).show()
-        }
-    }
-
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode != REQ_PICK || resultCode != RESULT_OK) return
-        val uri = data?.data ?: return
-        var name = ""
-        var number = ""
-        try {
-            contentResolver.query(
-                uri,
-                arrayOf(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME, ContactsContract.CommonDataKinds.Phone.NUMBER),
-                null, null, null
-            )?.use { c ->
-                if (c.moveToFirst()) { name = c.getString(0).orEmpty(); number = c.getString(1).orEmpty() }
-            }
-        } catch (_: Exception) {}
-        val phone = toWaNumber(number)
-        if (name.isBlank() || phone.length < 10) {
-            Toast.makeText(this, "Esse contato não tem um número válido.", Toast.LENGTH_LONG).show()
-            return
-        }
-        editMessage(ScheduledMessage(0, name, phone, "", 0))
-    }
-
-    /** Diálogo do contato: dias da semana e mensagem. Salva na hora; id 0 = contato novo. */
-    private fun editMessage(m: ScheduledMessage) {
-        var days = m.days
-        val dayButtons = Weekdays.SHORT.mapIndexed { i, label ->
-            neonButton(label, Neon.MUTED).apply {
-                textSize = 10f
-                letterSpacing = 0f
-                minWidth = 0
-                minimumWidth = 0
-                setPadding(0, 0, 0, 0)
-                val paint = { val on = days and (1 shl i) != 0; styleButton(this, if (on) Neon.GREEN else Neon.MUTED, filled = on) }
-                paint()
-                setOnClickListener { days = days xor (1 shl i); paint() }
-            }
-        }
-        val daysRow = LinearLayout(this).apply {
-            dayButtons.forEach { addView(it, LinearLayout.LayoutParams(0, dp(38), 1f).apply { marginEnd = dp(3) }) }
-        }
-        val textInput = input().apply {
-            setText(m.text)
-            hint = "A mensagem que a Capri vai mandar"
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or
-                InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
-            isSingleLine = false
-            minLines = 3
-            gravity = Gravity.TOP or Gravity.START
-        }
-        val content = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(8), dp(20), 0)
-            addView(mono(11f, Neon.MUTED).apply { text = "DIAS DA SEMANA" })
-            addView(daysRow, blockParams(dp(6)))
-            addView(mono(11f, Neon.MUTED).apply { text = "MENSAGEM"; setPadding(0, dp(14), 0, 0) })
-            addView(textInput, blockParams(dp(6)))
-        }
-        val builder = AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-            .setTitle(m.name)
-            .setView(ScrollView(this).apply { addView(content) })
-            .setPositiveButton("Salvar", null) // o clique é ligado abaixo, para o diálogo não fechar com dados faltando
-            .setNegativeButton("Cancelar", null)
-        if (m.id != 0L) builder.setNeutralButton("Remover", null)
-        val dialog = builder.create()
-        dialog.show()
-        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-            val text = textInput.text.toString().trim()
-            when {
-                days == 0 -> Toast.makeText(this, "Marque pelo menos um dia.", Toast.LENGTH_SHORT).show()
-                text.isBlank() -> Toast.makeText(this, "Escreva a mensagem.", Toast.LENGTH_SHORT).show()
-                else -> { msgStore.save(m.copy(text = text, days = days)); refreshMessages(); dialog.dismiss() }
-            }
-        }
-        if (m.id != 0L) {
-            dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
-                msgStore.remove(m.id)
-                refreshMessages()
-                dialog.dismiss()
-            }
-        }
-    }
-
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode != REQ_PERM) return
@@ -448,16 +314,6 @@ class SettingsActivity : NeonActivity() {
         add(Perm("Aparecer sobre outros apps", "Abrir o WhatsApp ou o relógio quando o app não está aberto.",
             check = { Settings.canDrawOverlays(this@SettingsActivity) },
             screen = { Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")) }))
-        // Toca em Enviar no WhatsApp. Apps de banco marcam a Capri como suspeita com a acessibilidade ligada, então o
-        // ideal é ela ficar desligada e a Capri ligar só durante o envio: isso exige a permissão especial (por adb).
-        // Sem ela, vale o serviço ligado à mão (no Android 13+: Informações do app > ⋮ > Permitir configurações restritas).
-        add(Perm("Envio automático (acessibilidade)",
-            "Tocar em Enviar no WhatsApp. Só age no WhatsApp, durante um envio, e não lê conversas. Apps de banco estranham " +
-                "a acessibilidade ligada: para a Capri ligá-la só ao enviar, rode uma vez no PC:\n" +
-                "adb shell pm grant $packageName android.permission.WRITE_SECURE_SETTINGS\n" +
-                "Sem isso, ligue-a à mão antes de cada envio (ela se desliga sozinha ao terminar).",
-            check = { WhatsAppSendService.canToggle(this@SettingsActivity) || WhatsAppSendService.isEnabled(this@SettingsActivity) },
-            screen = { Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS) }))
     }
 
     private fun granted(p: Perm): Boolean =
@@ -630,6 +486,5 @@ class SettingsActivity : NeonActivity() {
         // tem a palavra de ativação: se a Capri estiver ligada, o teste pode ativá-la
         private const val TEST_PHRASE = "Oi! Eu sou a Capri."
         private const val REQ_PERM = 7
-        private const val REQ_PICK = 8
     }
 }
